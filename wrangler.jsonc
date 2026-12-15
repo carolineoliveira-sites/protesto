@@ -1,0 +1,11 @@
+{
+  "name": "controle-de-cobranca",
+  "main": "worker.js",
+  "compatibility_date": "2026-04-01",
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "SUBSTITUA_PELO_ID_DO_SEU_NAMESPACE_KV"
+    }
+  ]
+}
