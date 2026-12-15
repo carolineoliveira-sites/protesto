@@ -878,7 +878,7 @@ function gerarMatrizFechamentoMensal_(data, filtroCarteira) {
   return [cabecalho].concat(linhas);
 }
 
-const HTML_PAGE = `<!DOCTYPE html>
+const HTML_PAGE = String.raw`<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
@@ -887,7 +887,7 @@ const HTML_PAGE = `<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"><\/script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
 :root{--bg-page:#F4F6F9;--bg-surface:#FFFFFF;--bg-muted:#F8FAFC;--bg-hover:#F1F5F9;--border-line:#E2E8F0;--border-strong:#CBD5E1;--text-main:#0F172A;--text-sub:#475569;--text-soft:#64748B;--brand:#1B365D;--brand-hover:#152A49;--brand-tint:#EFF4FA;--danger:#B91C1C;--danger-bg:#FEF2F2;--danger-border:#FECACA;--warn-bg:#FEE2E2;--warn-border:#FCA5A5;--ok:#15803D;--ok-bg:#F0FDF4;--ok-border:#BBF7D0}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -1313,7 +1313,7 @@ function exportarFechamentoXLS(){
   }).catch(function(err){mostrarToast('Erro ao exportar: '+err.message)});
 }
 window.addEventListener('DOMContentLoaded',function(){document.getElementById('inputSenha').focus()});
-<\/script>
+</script>
 </body>
 </html>`;
 
