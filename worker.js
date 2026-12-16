@@ -141,6 +141,16 @@ function classificarCobranca_(agenteCobrador) {
   const txt = String(agenteCobrador || "").trim().toUpperCase();
   if (!txt) return "Cobrança Externa";
 
+  // Assessorias, jurídico, concordata, litígio e cobranças externas sempre vão para Externa
+  const palavrasExterna = [
+    "ASSESSORIA", "LITIGIO", "LITÍGIO", "JUDICIAL",
+    "CONCORDATA", "HOLD BRASIL", "DRA PAOLA", "ADVOG", "JURIDICO", "JURÍDICO"
+  ];
+  if (palavrasExterna.some((p) => txt.includes(p))) {
+    return "Cobrança Externa";
+  }
+
+  // Contas correntes bancárias (CC ...) ou bancos vão para Cobrança Interna
   const ehContaCorrente = /^CC\b/.test(txt);
   const palavrasBanco = [
     "BANCO", "SANTANDER", "ITAU", "ITAÚ", "BRADESCO",
@@ -368,22 +378,22 @@ function importarPlanilhaAntiga_(data, linhasMatriz, registrarLogFinal) {
     const codEstab = normalizarCodEstab_(codEstabRaw);
     const chave = `${codEstab}|${fatura.toUpperCase()}`;
 
-    const emissaoISO = normalizarDataISO_(row[8]);
-    const vencimentoISO = normalizarDataISO_(row[9]);
-    const valorTitulo = parseMoeda_(row[10]);
-    const valorRecebido = parseMoeda_(row[11]);
-    const statusNorm = normalizarStatusAntigo_(row[13]);
+    const emissaoISO = normalizarDataISO_(row[7]) || normalizarDataISO_(row[8]);
+    const vencimentoISO = normalizarDataISO_(row[8]) || normalizarDataISO_(row[9]);
+    const valorTitulo = parseMoeda_(row[9]) || parseMoeda_(row[10]);
+    const valorRecebido = parseMoeda_(row[10]) || parseMoeda_(row[11]);
+    const saldoBruto = parseMoeda_(row[11]) || parseMoeda_(row[12]);
+    const statusNorm = normalizarStatusAntigo_(row[12] || row[13]);
 
-    const saldoBruto = parseMoeda_(row[12]);
     const saldoAReceber = (statusNorm === "Pagamento recebido")
       ? 0
       : (saldoBruto > 0 ? saldoBruto : Math.max(0, Number((valorTitulo - valorRecebido).toFixed(2))));
 
-    const dataPagamentoISO = normalizarDataISO_(row[14]);
-    const canhotoRaw = String(row[20] || "").trim();
+    const dataPagamentoISO = normalizarDataISO_(row[13]) || normalizarDataISO_(row[14]);
+    const canhotoRaw = String((row[19] !== undefined && String(row[19]).trim() !== "") ? row[19] : (row[20] || "")).trim();
     const nroCanhoto = (!canhotoRaw || canhotoRaw === ".") ? CONFIG.CANHOTO_INICIAL : canhotoRaw;
-    const followUpISO = normalizarDataISO_(row[21]) || hojeISO;
-    const dataEfetivaProtestoISO = normalizarDataISO_(row[24]);
+    const followUpISO = normalizarDataISO_(row[20]) || normalizarDataISO_(row[21]) || hojeISO;
+    const dataEfetivaProtestoISO = normalizarDataISO_(row[23]) || normalizarDataISO_(row[24]);
 
     if (mapaExistentes[chave]) {
       const existente = mapaExistentes[chave];
@@ -394,9 +404,12 @@ function importarPlanilhaAntiga_(data, linhasMatriz, registrarLogFinal) {
       existente.tipoCobranca = classificarCobranca_(existente.agenteCobrador);
       existente.emissao = emissaoISO || existente.emissao;
       existente.vencimento = vencimentoISO || existente.vencimento;
-      existente.valorTitulo = valorTitulo;
+      if (valorTitulo > 0) existente.valorTitulo = valorTitulo;
       existente.valorRecebido = valorRecebido;
+      existente.status = statusNorm || existente.status;
       existente.saldoAReceber = (existente.status === "Pagamento recebido") ? 0 : saldoAReceber;
+      if (dataPagamentoISO) existente.dataPagamento = dataPagamentoISO;
+      if (dataEfetivaProtestoISO) existente.dataEfetivaProtesto = dataEfetivaProtestoISO;
       jaExistentes++;
       continue;
     }
@@ -506,7 +519,7 @@ function limparLinhasPlanilha_(linhasMatriz) {
   return titulosLimpos;
 }
 
-function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal) {
+function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, encerrarLote, chavesCompletas) {
   if (!Array.isArray(listaTitulosLimpos)) {
     return { sucesso: false, adicionados: 0, jaExistentes: 0, transferidos: 0, baixadosPagos: 0, totalBase: 0 };
   }
@@ -521,6 +534,13 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal) 
   });
 
   const chavesNoRelatorioNovo = {};
+  if (Array.isArray(chavesCompletas)) {
+    chavesCompletas.forEach((ch) => {
+      const k = String(ch || "").trim().toUpperCase();
+      if (k) chavesNoRelatorioNovo[k] = true;
+    });
+  }
+
   let adicionados = 0;
   let jaExistentes = 0;
   const detalhesTransferidos = [];
@@ -592,17 +612,19 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal) 
     }
   });
 
-  data.titulos.forEach((t) => {
-    const chave = `${normalizarCodEstab_(t.codEstab)}|${String(t.fatura || "").trim().toUpperCase()}`;
-    const eraInterna = (t.tipoCobranca === "Cobrança Interna") || classificarCobranca_(t.agenteCobrador) === "Cobrança Interna";
-    if (eraInterna && t.status !== "Pagamento recebido" && !chavesNoRelatorioNovo[chave]) {
-      t.status = "Pagamento recebido";
-      t.valorRecebido = Number(t.valorTitulo || 0);
-      t.saldoAReceber = 0;
-      t.dataPagamento = hojeISO;
-      detalhesPagos.push(montarRegistroDetalhe_(t, "Marcado como Pagamento recebido na atualização"));
-    }
-  });
+  if (encerrarLote !== false) {
+    data.titulos.forEach((t) => {
+      const chave = `${normalizarCodEstab_(t.codEstab)}|${String(t.fatura || "").trim().toUpperCase()}`;
+      const eraInterna = (t.tipoCobranca === "Cobrança Interna") || classificarCobranca_(t.agenteCobrador) === "Cobrança Interna";
+      if (eraInterna && t.status !== "Pagamento recebido" && !chavesNoRelatorioNovo[chave]) {
+        t.status = "Pagamento recebido";
+        t.valorRecebido = Number(t.valorTitulo || 0);
+        t.saldoAReceber = 0;
+        t.dataPagamento = hojeISO;
+        detalhesPagos.push(montarRegistroDetalhe_(t, "Marcado como Pagamento recebido na atualização"));
+      }
+    });
+  }
 
   const ts = Date.now();
 
@@ -730,7 +752,12 @@ function montarDadosApp_(data) {
     const protestoISO = normalizarDataISO_(t.dataEfetivaProtesto);
     const statusNorm = normalizarStatusAntigo_(t.status);
     const carteira = classificarCobranca_(t.agenteCobrador);
-    const saldoCalculado = (statusNorm === "Pagamento recebido") ? 0 : parseMoeda_(t.saldoAReceber);
+    const vTit = parseMoeda_(t.valorTitulo);
+    const vRec = parseMoeda_(t.valorRecebido);
+    const sRaw = parseMoeda_(t.saldoAReceber);
+    const saldoCalculado = (statusNorm === "Pagamento recebido")
+      ? 0
+      : (sRaw > 0 ? sRaw : Math.max(0, Number((vTit - vRec).toFixed(2))));
 
     const chCli = chaveCliente_(t.codCliente, t.cliente);
     let statusAcompTitulo = "";
@@ -1292,13 +1319,14 @@ function enviarLotesAntiga(matriz){
 }
 function enviarLotesERP(listaLimpa){
   var tamanhoLote=250;var indice=0;var totalAdd=0;var totalExist=0;var totalTransf=0;var totalPagos=0;
+  var todasChaves=listaLimpa.map(function(item){return String(item.codEstab||'').trim().replace(/^0+/,'')+'|'+String(item.fatura||'').trim().toUpperCase()}).filter(function(k){return k.length>1});
   function proximo(){
     if(indice>=listaLimpa.length){
       apiPost('registrarLogImportacao',{tipo:'Atualização da base',descricao:'Atualização em '+(ESTADO.hojeFormatado||'')+': '+totalAdd+' incluído(s), '+totalExist+' atualizado(s), '+totalTransf+' transferido(s) p/ externa e '+totalPagos+' marcado(s) como pago.'}).finally(function(){mostrarToast('Atualização concluída: '+totalTransf+' transferido(s), '+totalPagos+' marcado(s) como pago.');carregarBase()});
       return;
     }
-    var lote=listaLimpa.slice(indice,indice+tamanhoLote);var pct=Math.min(100,Math.round(((indice+lote.length)/listaLimpa.length)*100));mostrarToast('Atualizando base com relatório novo... '+pct+'%');
-    apiPost('importarTitulosERPLimpos',{listaTitulosLimpos:lote,registrarLogFinal:false}).then(function(res){totalAdd+=Number(res.adicionados||0);totalExist+=Number(res.jaExistentes||0);totalTransf+=Number(res.transferidos||0);totalPagos+=Number(res.baixadosPagos||0);indice+=tamanhoLote;proximo()}).catch(function(err){mostrarToast('Erro ao atualizar: '+err.message)});
+    var lote=listaLimpa.slice(indice,indice+tamanhoLote);var ehUltimo=(indice+tamanhoLote>=listaLimpa.length);var pct=Math.min(100,Math.round(((indice+lote.length)/listaLimpa.length)*100));mostrarToast('Atualizando base com relatório novo... '+pct+'%');
+    apiPost('importarTitulosERPLimpos',{listaTitulosLimpos:lote,registrarLogFinal:false,encerrarLote:ehUltimo,chavesCompletas:ehUltimo?todasChaves:[]}).then(function(res){totalAdd+=Number(res.adicionados||0);totalExist+=Number(res.jaExistentes||0);totalTransf+=Number(res.transferidos||0);totalPagos+=Number(res.baixadosPagos||0);indice+=tamanhoLote;proximo()}).catch(function(err){mostrarToast('Erro ao atualizar: '+err.message)});
   }
   proximo();
 }
@@ -1373,7 +1401,7 @@ export default {
         resultado = importarTitulosERPLimpos_(data, extraidos, true);
         precisaSalvar = Boolean(resultado.sucesso);
       } else if (acao === "importarTitulosERPLimpos") {
-        resultado = importarTitulosERPLimpos_(data, body.listaTitulosLimpos || [], body.registrarLogFinal);
+        resultado = importarTitulosERPLimpos_(data, body.listaTitulosLimpos || [], body.registrarLogFinal, body.encerrarLote, body.chavesCompletas);
         precisaSalvar = Boolean(resultado.sucesso);
       } else if (acao === "importarPlanilhaAntiga") {
         resultado = importarPlanilhaAntiga_(data, body.linhasMatriz || [], body.registrarLogFinal);
