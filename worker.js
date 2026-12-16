@@ -141,6 +141,14 @@ function classificarCobranca_(agenteCobrador) {
   const txt = String(agenteCobrador || "").trim().toUpperCase();
   if (!txt) return "Cobrança Externa";
 
+  // Devolvidos de assessoria / litígio devolvido (ex.: 046 - ABE DEVOLVIDOS - ASSESSORIA DE COBRANCA)
+  const ehDevolvidoAssessoria =
+    txt.includes("DEVOLVID") &&
+    (txt.includes("ASSESSORIA") || txt.includes("LITIGIO") || txt.includes("LITÍGIO") || txt.includes("JURIDICO") || txt.includes("JURÍDICO") || txt.includes("COBRANCA") || txt.includes("COBRANÇA"));
+  if (ehDevolvidoAssessoria) {
+    return "Devolvidos Assessoria";
+  }
+
   // Assessorias, jurídico, concordata, litígio e cobranças externas sempre vão para Externa
   const palavrasExterna = [
     "ASSESSORIA", "LITIGIO", "LITÍGIO", "JUDICIAL",
@@ -721,6 +729,9 @@ function atualizarTitulo_(data, idTitulo, atualizacoes) {
   if (typeof atualizacoes.dataPagamento === "string") {
     atual.dataPagamento = normalizarDataISO_(atualizacoes.dataPagamento);
   }
+  if (typeof atualizacoes.followUpInclusaoBase === "string") {
+    atual.followUpInclusaoBase = normalizarDataISO_(atualizacoes.followUpInclusaoBase);
+  }
   if (typeof atualizacoes.dataEfetivaProtesto === "string") {
     atual.dataEfetivaProtesto = normalizarDataISO_(atualizacoes.dataEfetivaProtesto);
   }
@@ -1024,6 +1035,7 @@ tr:hover td{background-color:var(--bg-hover)}
         <button type="button" class="nav-btn" id="btn-painel" onclick="mudarAba('painel')">Painel</button>
         <button type="button" class="nav-btn active" id="btn-interna" onclick="mudarAba('interna')">Cobrança Interna</button>
         <button type="button" class="nav-btn" id="btn-externa" onclick="mudarAba('externa')">Cobrança Externa</button>
+        <button type="button" class="nav-btn" id="btn-devolvidos" onclick="mudarAba('devolvidos')">Devolvidos Assessoria</button>
         <button type="button" class="nav-btn" id="btn-cobranca-hist" onclick="mudarAba('cobranca_hist')">Histórico de cobrança</button>
         <button type="button" class="nav-btn" id="btn-historico" onclick="mudarAba('historico')">Atualização da base</button>
       </div>
@@ -1051,6 +1063,14 @@ tr:hover td{background-color:var(--bg-hover)}
     <div class="kpi-grid" id="kpisArea"></div>
     <div class="filter-card" id="filtrosArea">
       <input type="text" id="campoBusca" class="input-light input-search" placeholder="Buscar por cliente, código, fatura ou NF-e..." oninput="renderizar()" />
+      <div class="excel-filter" id="filtroClienteContainer">
+        <button type="button" class="excel-filter-btn" id="btnFiltroCliente" onclick="alternarMenuFiltro('menuFiltroCliente', event)"><span id="labelFiltroCliente">Clientes: Todos</span><span>▾</span></button>
+        <div class="excel-filter-menu" id="menuFiltroCliente" onclick="event.stopPropagation()" style="min-width:300px;max-height:360px;overflow-y:auto;">
+          <input type="text" id="buscaFiltroCliente" class="input-light" style="width:100%;margin-bottom:6px;padding:5px 8px;font-size:11px;" placeholder="Pesquisar cliente..." oninput="filtrarListaOpcoesCliente()" />
+          <label class="excel-filter-item" style="font-weight:600;"><span class="excel-filter-item-left"><input type="checkbox" id="chkClienteTodos" checked onchange="alternarTodosClientes(this.checked)" /><span>(Selecionar Tudo)</span></span></label>
+          <div class="excel-filter-divider"></div><div id="listaOpcoesCliente"></div>
+        </div>
+      </div>
       <div class="excel-filter" id="filtroEstabContainer">
         <button type="button" class="excel-filter-btn" id="btnFiltroEstab" onclick="alternarMenuFiltro('menuFiltroEstab', event)"><span id="labelFiltroEstab">Filiais: Todas</span><span>▾</span></button>
         <div class="excel-filter-menu" id="menuFiltroEstab" onclick="event.stopPropagation()">
@@ -1098,7 +1118,7 @@ tr:hover td{background-color:var(--bg-hover)}
 var OPCOES_STATUS_FIXAS=['Em cobrança','Iniciar cobrança','Pagamento recebido'];
 var OPCOES_HIST_STATUS_FIXAS=['Em cobrança','Cliente inacessível','Não pagou proposta'];
 var SENHA_SESSAO='';
-var ESTADO={hojeISO:'',hojeFormatado:'',titulos:[],acompanhamentoClientes:[],historico:[],abaAtiva:'interna',statusSelecionados:OPCOES_STATUS_FIXAS.slice(),histStatusSelecionados:OPCOES_HIST_STATUS_FIXAS.slice(),estabsSelecionados:null};
+var ESTADO={hojeISO:'',hojeFormatado:'',titulos:[],acompanhamentoClientes:[],historico:[],abaAtiva:'interna',statusSelecionados:OPCOES_STATUS_FIXAS.slice(),histStatusSelecionados:OPCOES_HIST_STATUS_FIXAS.slice(),estabsSelecionados:null,clientesSelecionados:null};
 window.onerror=function(msg,url,line){mostrarToast('Erro na tela (linha '+line+'): '+msg)};
 document.addEventListener('click',function(){fecharTodosMenusFiltro()});
 function apiPost(acao,payload){
@@ -1121,7 +1141,7 @@ function entrarComSenha(){
 }
 function sairSessao(){
   SENHA_SESSAO='';
-  ESTADO.titulos=[];ESTADO.acompanhamentoClientes=[];ESTADO.historico=[];ESTADO.estabsSelecionados=null;
+  ESTADO.titulos=[];ESTADO.acompanhamentoClientes=[];ESTADO.historico=[];ESTADO.estabsSelecionados=null;ESTADO.clientesSelecionados=null;
   var shell=document.getElementById('appShell');shell.classList.remove('ativo');shell.style.display='none';
   document.getElementById('lockErro').textContent='';
   document.getElementById('lockScreen').style.display='flex';
@@ -1175,7 +1195,7 @@ function executarLimpezaConfirmada(){
 function aplicarDadosCarregados(res){
   ESTADO.hojeISO=res.hojeISO||'';ESTADO.hojeFormatado=res.hojeFormatado||'';ESTADO.titulos=res.titulos||[];ESTADO.acompanhamentoClientes=res.acompanhamentoClientes||[];ESTADO.historico=res.historico||[];
   document.getElementById('subtituloCorte').textContent='Data corte: '+ESTADO.hojeFormatado+' · histórico contém apenas clientes internos em aberto';
-  preencherFiltroEstab();atualizarRotuloStatus();atualizarRotuloHistStatus();renderizar();
+  preencherFiltroEstab();preencherFiltroCliente();atualizarRotuloStatus();atualizarRotuloHistStatus();renderizar();
 }
 function carregarBase(){
   if(!SENHA_SESSAO)return;
@@ -1187,19 +1207,22 @@ function carregarBase(){
 }
 function mudarAba(aba){
   ESTADO.abaAtiva=aba;var botoes=document.querySelectorAll('.nav-btn');for(var i=0;i<botoes.length;i++)botoes[i].classList.remove('active');
-  var mapaBotoes={painel:'btn-painel',interna:'btn-interna',externa:'btn-externa',cobranca_hist:'btn-cobranca-hist',historico:'btn-historico'};
+  var mapaBotoes={painel:'btn-painel',interna:'btn-interna',externa:'btn-externa',devolvidos:'btn-devolvidos',cobranca_hist:'btn-cobranca-hist',historico:'btn-historico'};
   var btnAtivo=document.getElementById(mapaBotoes[aba]);if(btnAtivo)btnAtivo.classList.add('active');
-  var titulosMap={painel:'Painel Geral de Protestos',interna:'Cobrança Interna (Bancos)',externa:'Cobrança Externa (Assessorias)',cobranca_hist:'Histórico de cobrança',historico:'Atualização da base'};
+  var titulosMap={painel:'Painel Geral de Protestos',interna:'Cobrança Interna (Bancos)',externa:'Cobrança Externa (Assessorias)',devolvidos:'Devolvidos Assessoria',cobranca_hist:'Histórico de cobrança',historico:'Atualização da base'};
   document.getElementById('tituloPagina').textContent=titulosMap[aba]||'Controle de Cobrança';renderizar();
 }
 function isTituloEmAberto(t){return t.status!=='Pagamento recebido'}
 function getMapaStatusClienteInterno(){var mapa={};(ESTADO.acompanhamentoClientes||[]).forEach(function(c){var ch=String(c.codCliente||'').trim().toUpperCase()+'|'+String(c.cliente||'').trim().toUpperCase().replace(/\s+/g,' ');mapa[ch]=c.statusCobranca||'Em cobrança'});return mapa}
+function chaveFiltroCliente_(t){return String(t.codCliente||'').trim().toUpperCase()+'|'+String(t.cliente||'SEM CLIENTE').trim().toUpperCase().replace(/\s+/g,' ')}
 function getTitulosBaseFiltroSemStatus(){
-  var busca=(document.getElementById('campoBusca').value||'').trim().toLowerCase();var estabsSel=ESTADO.estabsSelecionados||[];
+  var busca=(document.getElementById('campoBusca').value||'').trim().toLowerCase();var estabsSel=ESTADO.estabsSelecionados||[];var cliSel=ESTADO.clientesSelecionados;
   return ESTADO.titulos.filter(function(t){
     if(ESTADO.abaAtiva==='interna'&&t.tipoCobranca!=='Cobrança Interna')return false;
     if(ESTADO.abaAtiva==='externa'&&t.tipoCobranca!=='Cobrança Externa')return false;
+    if(ESTADO.abaAtiva==='devolvidos'&&t.tipoCobranca!=='Devolvidos Assessoria')return false;
     if(estabsSel.indexOf(String(t.codEstab))===-1)return false;
+    if(Array.isArray(cliSel)&&cliSel.indexOf(chaveFiltroCliente_(t))===-1)return false;
     if(busca){var alvo=(t.cliente+' '+t.codCliente+' '+t.fatura+' '+t.nf+' '+t.agenteCobrador).toLowerCase();if(alvo.indexOf(busca)===-1)return false}
     return true;
   });
@@ -1213,9 +1236,11 @@ function getTitulosFiltrados(){
   });
 }
 function getClientesAcompanhamentoFiltrados(){
-  var busca=(document.getElementById('campoBusca').value||'').trim().toLowerCase();var estabsSel=ESTADO.estabsSelecionados||[];var histSel=ESTADO.histStatusSelecionados||[];
+  var busca=(document.getElementById('campoBusca').value||'').trim().toLowerCase();var estabsSel=ESTADO.estabsSelecionados||[];var histSel=ESTADO.histStatusSelecionados||[];var cliSel=ESTADO.clientesSelecionados;
   return (ESTADO.acompanhamentoClientes||[]).filter(function(c){
     if(Number(c.valorTotal||0)<=0)return false;if(estabsSel.indexOf(String(c.codEstab))===-1)return false;
+    var chCli=String(c.codCliente||'').trim().toUpperCase()+'|'+String(c.cliente||'SEM CLIENTE').trim().toUpperCase().replace(/\s+/g,' ');
+    if(Array.isArray(cliSel)&&cliSel.indexOf(chCli)===-1)return false;
     var st=c.statusCobranca||'Em cobrança';if(histSel.indexOf(st)===-1)return false;
     if(busca){var alvo=(c.cliente+' '+c.codCliente+' '+c.codEstab+' '+(c.historicoCobranca||'')+' '+st).toLowerCase();if(alvo.indexOf(busca)===-1)return false}
     return true;
@@ -1250,6 +1275,87 @@ function salvarAcompanhamento(chaveEncoded,campo,valor){
   var chave=decodeURIComponent(chaveEncoded);var payload={};payload[campo]=valor;mostrarToast('Salvando acompanhamento do cliente...');
   apiPost('atualizarAcompanhamentoCliente',{chaveCliente:chave,atualizacoes:payload}).then(function(res){if(res&&res.sucesso){mostrarToast('Histórico de cobrança salvo!');carregarBase()}}).catch(function(err){mostrarToast('Erro ao salvar: '+err.message)});
 }
+function preencherFiltroCliente(){
+  var mapa={};
+  ESTADO.titulos.forEach(function(t){
+    var ch=chaveFiltroCliente_(t);
+    var nome=String(t.cliente||'SEM CLIENTE').trim()||'SEM CLIENTE';
+    var cod=String(t.codCliente||'').trim();
+    if(!mapa[ch])mapa[ch]={chave:ch,label:nome+(cod?' ('+cod+')':'')};
+  });
+  var lista=Object.keys(mapa).map(function(k){return mapa[k]}).sort(function(a,b){return a.label.localeCompare(b.label,'pt-BR')});
+  var todasChaves=lista.map(function(x){return x.chave});
+  if(ESTADO.clientesSelecionados===null)ESTADO.clientesSelecionados=todasChaves.slice();
+  else ESTADO.clientesSelecionados=ESTADO.clientesSelecionados.filter(function(c){return Boolean(mapa[c])});
+  var container=document.getElementById('listaOpcoesCliente');
+  if(!lista.length){container.innerHTML='<div style="padding:6px 8px;font-size:11px;color:#64748B;">Sem clientes</div>';atualizarRotuloCliente();return}
+  container.innerHTML=lista.map(function(item){
+    var checked=ESTADO.clientesSelecionados.indexOf(item.chave)!==-1?' checked':'';
+    var esc=encodeURIComponent(item.chave);
+    return '<label class="excel-filter-item cliente-filtro-row" data-busca="'+item.label.toLowerCase().replace(/"/g,'&quot;')+'"><span class="excel-filter-item-left"><input type="checkbox" class="chk-cliente-item" value="'+esc+'"'+checked+' onchange="aoAlterarClienteItem()" /><span>'+item.label+'</span></span></label>';
+  }).join('');
+  document.getElementById('chkClienteTodos').checked=(ESTADO.clientesSelecionados.length===lista.length);
+  atualizarRotuloCliente();
+}
+function filtrarListaOpcoesCliente(){
+  var q=(document.getElementById('buscaFiltroCliente').value||'').trim().toLowerCase();
+  var rows=document.querySelectorAll('.cliente-filtro-row');
+  for(var i=0;i<rows.length;i++){
+    var txt=rows[i].getAttribute('data-busca')||'';
+    rows[i].style.display=(!q||txt.indexOf(q)!==-1)?'flex':'none';
+  }
+}
+function alternarTodosClientes(marcado){
+  var rows=document.querySelectorAll('.cliente-filtro-row');
+  var temBuscaVisivel=false;
+  for(var i=0;i<rows.length;i++)if(rows[i].style.display==='none'){temBuscaVisivel=true;break}
+  var boxes=document.querySelectorAll('.chk-cliente-item');
+  for(var j=0;j<boxes.length;j++){
+    var rowVisivel=!temBuscaVisivel||(boxes[j].closest('.cliente-filtro-row')&&boxes[j].closest('.cliente-filtro-row').style.display!=='none');
+    if(rowVisivel)boxes[j].checked=marcado;
+  }
+  var escolhidos=[];
+  for(var k=0;k<boxes.length;k++)if(boxes[k].checked)escolhidos.push(decodeURIComponent(boxes[k].value));
+  ESTADO.clientesSelecionados=escolhidos;
+  atualizarRotuloCliente();
+  renderizar();
+}
+function aoAlterarClienteItem(){
+  var boxes=document.querySelectorAll('.chk-cliente-item');
+  var escolhidos=[];
+  for(var i=0;i<boxes.length;i++)if(boxes[i].checked)escolhidos.push(decodeURIComponent(boxes[i].value));
+  ESTADO.clientesSelecionados=escolhidos;
+  document.getElementById('chkClienteTodos').checked=(boxes.length>0&&escolhidos.length===boxes.length);
+  atualizarRotuloCliente();
+  renderizar();
+}
+function atualizarRotuloCliente(){
+  var lbl=document.getElementById('labelFiltroCliente');
+  var totalBoxes=document.querySelectorAll('.chk-cliente-item').length;
+  var qtd=(ESTADO.clientesSelecionados||[]).length;
+  if(!lbl)return;
+  if(totalBoxes===0||qtd===totalBoxes)lbl.textContent='Clientes: Todos';
+  else if(qtd===0)lbl.textContent='Clientes: Nenhum';
+  else if(qtd===1)lbl.textContent='Cliente: 1 selecionado';
+  else lbl.textContent='Clientes: '+qtd+' selecionados';
+}
+var _sincronizandoScroll=false;
+function sincronizarScrollTabelas(){
+  var wraps=document.querySelectorAll('#conteudoDinamico .table-wrap');
+  if(!wraps.length)return;
+  var scrollAtual=0;
+  for(var i=0;i<wraps.length;i++)if(wraps[i].scrollLeft>0){scrollAtual=wraps[i].scrollLeft;break}
+  wraps.forEach(function(w){
+    if(scrollAtual>0&&w.scrollLeft!==scrollAtual)w.scrollLeft=scrollAtual;
+    w.onscroll=function(){
+      if(_sincronizandoScroll)return;
+      _sincronizandoScroll=true;
+      var pos=w.scrollLeft;
+      wraps.forEach(function(other){if(other!==w)other.scrollLeft=pos});
+      setTimeout(function(){_sincronizandoScroll=false},0);
+    };
+  });
+}
 function renderizarAgrupadoPorCliente(lista){
   if(!lista.length)return '<div class="client-group" style="padding:16px;color:#64748B;">Nenhum título encontrado para os filtros selecionados.</div>';
   var grupos={};lista.forEach(function(t){var chave=(t.codCliente||'')+'|'+(t.cliente||'SEM CLIENTE');if(!grupos[chave])grupos[chave]={codCliente:t.codCliente,cliente:t.cliente,chaveOrdenacao:normalizarNomeClienteGrupo_(t.cliente)+'|'+String(t.codCliente||''),titulos:[]};grupos[chave].titulos.push(t)});
@@ -1258,7 +1364,7 @@ function renderizarAgrupadoPorCliente(lista){
     var g=grupos[k];var somaSaldo=g.titulos.reduce(function(s,x){return s+((x.status==='Pagamento recebido')?0:Number(x.saldoAReceber||0))},0);
     var linhasHTML=g.titulos.map(function(t){
       var saldoExibido=(t.status==='Pagamento recebido')?0:Number(t.saldoAReceber||0);
-      return '<tr><td>'+t.codEstab+'</td><td><strong>'+t.fatura+'</strong></td><td>'+(t.nf||'-')+'</td><td>'+t.agenteCobrador+'</td><td>'+(t.emissaoFormatada||'-')+'</td><td>'+(t.vencimentoFormatada||'-')+'</td><td>'+formatarBRL(t.valorTitulo)+'</td><td>'+formatarBRL(t.valorRecebido)+'</td><td><strong>'+formatarBRL(saldoExibido)+'</strong></td><td><span class="badge-protesto">● Protestado</span></td><td>'+t.diasEmAberto+' dias</td><td>'+t.aging+'</td><td><select class="mini-select" onchange="salvarCampo(\''+t.id+'\',\'status\',this.value)"><option value="Iniciar cobrança"'+(t.status==='Iniciar cobrança'?' selected':'')+'>Iniciar cobrança</option><option value="Em cobrança"'+(t.status==='Em cobrança'?' selected':'')+'>Em cobrança</option><option value="Pagamento recebido"'+(t.status==='Pagamento recebido'?' selected':'')+'>Pagamento recebido</option></select></td><td><input type="date" class="mini-input" value="'+(t.dataPagamento||'')+'" onchange="salvarCampo(\''+t.id+'\',\'dataPagamento\',this.value)" /></td><td>'+(t.mesPagamento||'-')+'</td><td>'+(t.anoPagamento||'-')+'</td><td><select class="mini-select" onchange="salvarCampo(\''+t.id+'\',\'nroCanhoto\',this.value)"><option value="Solicitar"'+(t.nroCanhoto==='Solicitar'?' selected':'')+'>Solicitar</option><option value="Solicitado"'+(t.nroCanhoto==='Solicitado'?' selected':'')+'>Solicitado</option></select></td><td>'+(t.followUpFormatado||'-')+'</td><td>'+(t.mesInclusao||'-')+'</td><td>'+(t.anoInclusao||'-')+'</td><td><input type="date" class="mini-input" value="'+(t.dataEfetivaProtesto||'')+'" onchange="salvarCampo(\''+t.id+'\',\'dataEfetivaProtesto\',this.value)" /></td></tr>';
+      return '<tr><td>'+t.codEstab+'</td><td><strong>'+t.fatura+'</strong></td><td>'+(t.nf||'-')+'</td><td>'+t.agenteCobrador+'</td><td>'+(t.emissaoFormatada||'-')+'</td><td>'+(t.vencimentoFormatada||'-')+'</td><td>'+formatarBRL(t.valorTitulo)+'</td><td>'+formatarBRL(t.valorRecebido)+'</td><td><strong>'+formatarBRL(saldoExibido)+'</strong></td><td><span class="badge-protesto">● Protestado</span></td><td>'+t.diasEmAberto+' dias</td><td>'+t.aging+'</td><td><select class="mini-select" onchange="salvarCampo(''+t.id+'','status',this.value)"><option value="Iniciar cobrança"'+(t.status==='Iniciar cobrança'?' selected':'')+'>Iniciar cobrança</option><option value="Em cobrança"'+(t.status==='Em cobrança'?' selected':'')+'>Em cobrança</option><option value="Pagamento recebido"'+(t.status==='Pagamento recebido'?' selected':'')+'>Pagamento recebido</option></select></td><td><input type="date" class="mini-input" value="'+(t.dataPagamento||'')+'" onchange="salvarCampo(''+t.id+'','dataPagamento',this.value)" /></td><td>'+(t.mesPagamento||'-')+'</td><td>'+(t.anoPagamento||'-')+'</td><td><select class="mini-select" onchange="salvarCampo(''+t.id+'','nroCanhoto',this.value)"><option value="Solicitar"'+(t.nroCanhoto==='Solicitar'?' selected':'')+'>Solicitar</option><option value="Solicitado"'+(t.nroCanhoto==='Solicitado'?' selected':'')+'>Solicitado</option></select></td><td><input type="date" class="mini-input" value="'+(t.followUpInclusaoBase||'')+'" onchange="salvarCampo(''+t.id+'','followUpInclusaoBase',this.value)" /></td><td>'+(t.mesInclusao||'-')+'</td><td>'+(t.anoInclusao||'-')+'</td><td><input type="date" class="mini-input" value="'+(t.dataEfetivaProtesto||'')+'" onchange="salvarCampo(''+t.id+'','dataEfetivaProtesto',this.value)" /></td></tr>';
     }).join('');
     return '<div class="client-group"><div class="client-header"><div><div class="client-name">'+g.cliente+'</div><div class="client-meta">Código: '+(g.codCliente||'-')+' · '+g.titulos.length+' título(s)</div></div><div style="text-align:right;"><div class="client-meta">Saldo a receber do cliente</div><div class="client-name">'+formatarBRL(somaSaldo)+'</div></div></div><div class="table-wrap"><table class="tabela-titulos"><thead><tr><th>Cod Estab</th><th>Fatura</th><th>NF-e</th><th>Agente Cobrador</th><th>Emissão</th><th>Vencimento</th><th>Valor do Título</th><th>Valor Recebido</th><th>Saldo a Receber</th><th>Protestado</th><th>Dias em aberto</th><th>Aging</th><th>STATUS</th><th>Data do Pagamento</th><th>Mês Pag.</th><th>Ano Pag.</th><th>Nro Canhoto</th><th>FollowUp Inclusão</th><th>Mês Inc.</th><th>Ano Inc.</th><th>Data Efetiva Protesto</th></tr></thead><tbody>'+linhasHTML+'</tbody></table></div></div>';
   }).join('');
@@ -1283,6 +1389,7 @@ function renderizar(){
   if(ESTADO.abaAtiva==='cobranca_hist'){area.innerHTML=renderizarAcompanhamentoClientes();return}
   if(ESTADO.abaAtiva==='historico'){area.innerHTML=renderizarHistorico();return}
   area.innerHTML=renderizarAgrupadoPorCliente(getTitulosFiltrados());
+  setTimeout(sincronizarScrollTabelas,0);
 }
 function salvarCampo(idTitulo,campo,valor){
   var payload={};payload[campo]=valor;mostrarToast('Salvando alteração...');
@@ -1331,7 +1438,7 @@ function enviarLotesERP(listaLimpa){
   proximo();
 }
 function exportarFechamentoXLS(){
-  var carteira=ESTADO.abaAtiva==='interna'?'Cobrança Interna':(ESTADO.abaAtiva==='externa'?'Cobrança Externa':'TODAS');
+  var carteira=ESTADO.abaAtiva==='interna'?'Cobrança Interna':(ESTADO.abaAtiva==='externa'?'Cobrança Externa':(ESTADO.abaAtiva==='devolvidos'?'Devolvidos Assessoria':'TODAS'));
   mostrarToast('Gerando planilha de fechamento...');
   apiPost('gerarMatrizFechamentoMensal',{filtroCarteira:carteira}).then(function(matriz){
     if(!matriz||!matriz.length){mostrarToast('Sem dados para exportar.');return}
