@@ -552,6 +552,7 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, 
   let adicionados = 0;
   let jaExistentes = 0;
   const detalhesTransferidos = [];
+  const detalhesDevolvidos = [];
   const detalhesPagos = [];
 
   listaTitulosLimpos.forEach((item, idx) => {
@@ -580,7 +581,12 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, 
       if (item.codCliente) existente.codCliente = String(item.codCliente).trim();
 
       if (carteiraAnterior === "Cobrança Interna" && novaCarteira === "Cobrança Externa") {
+        existente.dataTransferenciaExterna = hojeISO;
         detalhesTransferidos.push(montarRegistroDetalhe_(existente, "Transferido para Cobrança Externa"));
+      }
+      if (carteiraAnterior === "Cobrança Externa" && novaCarteira === "Devolvidos Assessoria") {
+        existente.dataDevolucaoAssessoria = hojeISO;
+        detalhesDevolvidos.push(montarRegistroDetalhe_(existente, "Devolvido pela Assessoria"));
       }
 
       if (existente.status !== "Pagamento recebido") {
@@ -623,13 +629,19 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, 
   if (encerrarLote !== false) {
     data.titulos.forEach((t) => {
       const chave = `${normalizarCodEstab_(t.codEstab)}|${String(t.fatura || "").trim().toUpperCase()}`;
-      const eraInterna = (t.tipoCobranca === "Cobrança Interna") || classificarCobranca_(t.agenteCobrador) === "Cobrança Interna";
-      if (eraInterna && t.status !== "Pagamento recebido" && !chavesNoRelatorioNovo[chave]) {
+      const carteiraAtual = classificarCobranca_(t.agenteCobrador);
+      t.tipoCobranca = carteiraAtual;
+      if (t.status !== "Pagamento recebido" && !chavesNoRelatorioNovo[chave]) {
         t.status = "Pagamento recebido";
         t.valorRecebido = Number(t.valorTitulo || 0);
         t.saldoAReceber = 0;
         t.dataPagamento = hojeISO;
-        detalhesPagos.push(montarRegistroDetalhe_(t, "Marcado como Pagamento recebido na atualização"));
+        const rotuloOrigem = carteiraAtual === "Cobrança Interna"
+          ? "Pago (Cobrança Interna - ausente no relatório)"
+          : (carteiraAtual === "Devolvidos Assessoria"
+            ? "Pago (Devolvidos Assessoria - ausente no relatório)"
+            : "Pago (Assessoria / Externa - ausente no relatório)");
+        detalhesPagos.push(montarRegistroDetalhe_(t, rotuloOrigem));
       }
     });
   }
@@ -643,6 +655,16 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, 
       tipo: "Transferência p/ Externa",
       descricao: `Em ${formatarDataBR_(hojeISO)} foram transferidos para cobrança externa ${detalhesTransferidos.length} título(s).`,
       titulosDetalhe: detalhesTransferidos
+    });
+  }
+
+  if (detalhesDevolvidos.length > 0) {
+    data.historico.unshift({
+      id: "log_dev_" + ts,
+      dataHora: agoraBR,
+      tipo: "Devolução da Assessoria",
+      descricao: `Em ${formatarDataBR_(hojeISO)} foram devolvidos pela assessoria ${detalhesDevolvidos.length} título(s).`,
+      titulosDetalhe: detalhesDevolvidos
     });
   }
 
@@ -672,6 +694,7 @@ function importarTitulosERPLimpos_(data, listaTitulosLimpos, registrarLogFinal, 
     adicionados: adicionados,
     jaExistentes: jaExistentes,
     transferidos: detalhesTransferidos.length,
+    devolvidos: detalhesDevolvidos.length,
     baixadosPagos: detalhesPagos.length,
     totalBase: data.titulos.length
   };
@@ -813,7 +836,9 @@ function montarDadosApp_(data) {
       mesInclusao: mesInc,
       anoInclusao: anoInc,
       dataEfetivaProtesto: protestoISO,
-      dataEfetivaProtestoFormatada: formatarDataBR_(protestoISO)
+      dataEfetivaProtestoFormatada: formatarDataBR_(protestoISO),
+      dataTransferenciaExterna: normalizarDataISO_(t.dataTransferenciaExterna),
+      dataDevolucaoAssessoria: normalizarDataISO_(t.dataDevolucaoAssessoria)
     });
   });
 
@@ -1012,6 +1037,24 @@ tr:hover td{background-color:var(--bg-hover)}
 .modal-text{font-size:12px;color:var(--text-sub);line-height:1.5;margin-bottom:12px}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .toast{position:fixed;bottom:18px;right:18px;background:var(--bg-surface);border:1px solid var(--brand);border-left:4px solid var(--brand);color:var(--text-main);padding:10px 15px;border-radius:6px;font-size:12px;font-weight:500;display:none;z-index:1100;box-shadow:0 8px 24px rgba(15,23,42,0.14)}
+
+.painel-section{background:var(--bg-surface);border:1px solid var(--border-line);border-radius:8px;padding:16px 18px;margin-bottom:16px}
+.painel-section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;border-bottom:1px solid var(--border-line);padding-bottom:10px}
+.painel-section-title{font-size:15px;font-weight:700;color:var(--text-main)}
+.painel-section-sub{font-size:11px;color:var(--text-soft);margin-top:2px}
+.painel-cards-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+.painel-card{background:var(--bg-muted);border:1px solid var(--border-line);border-radius:8px;padding:12px 14px;transition:0.15s;cursor:pointer;position:relative}
+.painel-card:hover{border-color:var(--brand);background:var(--brand-tint)}
+.painel-card.ativo{border-color:var(--brand);background:var(--brand-tint);box-shadow:0 0 0 1px var(--brand)}
+.painel-card-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.painel-card-label{font-size:11px;font-weight:600;color:var(--text-sub);text-transform:uppercase;letter-spacing:0.02em}
+.painel-card-val{font-size:18px;font-weight:700;color:var(--text-main);margin-top:6px;font-variant-numeric:tabular-nums}
+.painel-card-meta{font-size:11px;color:var(--text-soft);margin-top:4px}
+.painel-two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;margin-bottom:16px}
+.painel-drill{margin-top:14px;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden;background:var(--bg-surface)}
+.painel-drill-head{background:var(--brand-tint);padding:9px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-line);font-size:12px;font-weight:600;color:var(--brand)}
+.bar-track{width:100%;height:7px;background:#E2E8F0;border-radius:4px;overflow:hidden;margin-top:4px}
+.bar-fill{height:100%;background:var(--brand);border-radius:4px}
 @media(max-width:768px){#appShell.ativo{flex-direction:column}.sidebar{width:100%;border-right:none;border-bottom:1px solid var(--border-line)}.main{padding:16px 14px}}
 </style>
 </head>
@@ -1118,7 +1161,7 @@ tr:hover td{background-color:var(--bg-hover)}
 var OPCOES_STATUS_FIXAS=['Em cobrança','Iniciar cobrança','Pagamento recebido'];
 var OPCOES_HIST_STATUS_FIXAS=['Em cobrança','Cliente inacessível','Não pagou proposta'];
 var SENHA_SESSAO='';
-var ESTADO={hojeISO:'',hojeFormatado:'',titulos:[],acompanhamentoClientes:[],historico:[],abaAtiva:'interna',statusSelecionados:OPCOES_STATUS_FIXAS.slice(),histStatusSelecionados:OPCOES_HIST_STATUS_FIXAS.slice(),estabsSelecionados:null,clientesSelecionados:null};
+var ESTADO={hojeISO:'',hojeFormatado:'',titulos:[],acompanhamentoClientes:[],historico:[],abaAtiva:'interna',statusSelecionados:OPCOES_STATUS_FIXAS.slice(),histStatusSelecionados:OPCOES_HIST_STATUS_FIXAS.slice(),estabsSelecionados:null,clientesSelecionados:null,painelAnoInterna:'TODOS',painelMesInterna:'TODOS',painelAnoExterna:'TODOS',painelMesExterna:'TODOS',painelDrillInterna:'',painelDrillExterna:''};
 window.onerror=function(msg,url,line){mostrarToast('Erro na tela (linha '+line+'): '+msg)};
 document.addEventListener('click',function(){fecharTodosMenusFiltro()});
 function apiPost(acao,payload){
@@ -1383,9 +1426,311 @@ function renderizarHistorico(){
   var linhas=ESTADO.historico.map(function(h){var temDetalhe=Array.isArray(h.titulosDetalhe)&&h.titulosDetalhe.length>0;var acaoHTML=temDetalhe?'<button type="button" class="btn-download-square" title="Baixar '+h.titulosDetalhe.length+' título(s)" onclick="baixarDetalhesLog(\''+h.id+'\')">'+iconeDownload+'</button>':'<span style="color:#64748B;">—</span>';return '<tr><td>'+h.dataHora+'</td><td><span class="badge-ok">'+h.tipo+'</span></td><td>'+h.descricao+'</td><td style="text-align:center;">'+acaoHTML+'</td></tr>'}).join('');
   return '<div class="client-group"><div class="table-wrap"><table><thead><tr><th style="width:140px;">Data / Hora</th><th style="width:185px;">Tipo</th><th>Descrição</th><th style="width:70px;text-align:center;">Títulos</th></tr></thead><tbody>'+linhas+'</tbody></table></div></div>';
 }
+function mesesNomes_(){return {'01':'Janeiro','02':'Fevereiro','03':'Março','04':'Abril','05':'Maio','06':'Junho','07':'Julho','08':'Agosto','09':'Setembro','10':'Outubro','11':'Novembro','12':'Dezembro'}}
+function matchPeriodo_(isoDate,anoSel,mesSel){
+  if((!anoSel||anoSel==='TODOS')&&(!mesSel||mesSel==='TODOS'))return true;
+  if(!isoDate||isoDate.length<7)return false;
+  var p=isoDate.split('-');
+  if(anoSel&&anoSel!=='TODOS'&&p[0]!==anoSel)return false;
+  if(mesSel&&mesSel!=='TODOS'&&p[1]!==mesSel)return false;
+  return true;
+}
+function contarClientesUnicos_(lista){
+  var m={};
+  lista.forEach(function(t){var k=chaveFiltroCliente_(t);m[k]=true});
+  return Object.keys(m).length;
+}
+function somarCampo_(lista,campo){
+  return lista.reduce(function(acc,t){return acc+Number(t[campo]||0)},0);
+}
+function setFiltroPainel(secao,campo,valor){
+  if(secao==='interna'){
+    if(campo==='ano')ESTADO.painelAnoInterna=valor;
+    if(campo==='mes')ESTADO.painelMesInterna=valor;
+  }else{
+    if(campo==='ano')ESTADO.painelAnoExterna=valor;
+    if(campo==='mes')ESTADO.painelMesExterna=valor;
+  }
+  renderizar();
+}
+function toggleDrillPainel(secao,chave){
+  if(secao==='interna'){
+    ESTADO.painelDrillInterna=(ESTADO.painelDrillInterna===chave)?'':chave;
+  }else{
+    ESTADO.painelDrillExterna=(ESTADO.painelDrillExterna===chave)?'':chave;
+  }
+  renderizar();
+}
+function renderizarTabelaDrill_(tituloDrill,lista,secao,campoDataRef){
+  if(!lista||!lista.length){
+    return '<div class="painel-drill"><div class="painel-drill-head"><span>'+tituloDrill+' (0 títulos)</span><button type="button" class="mini-select" onclick="toggleDrillPainel(''+secao+'','')">Fechar ✕</button></div><div style="padding:14px;color:#64748B;">Nenhum título encontrado para este indicador e período.</div></div>';
+  }
+  var ordenados=lista.slice().sort(function(a,b){return normalizarNomeClienteGrupo_(a.cliente).localeCompare(normalizarNomeClienteGrupo_(b.cliente),'pt-BR')});
+  var rows=ordenados.map(function(t){
+    var valRef=(t.status==='Pagamento recebido')?Number(t.valorRecebido||t.valorTitulo||0):Number(t.saldoAReceber||t.valorTitulo||0);
+    var dtRef=campoDataRef&&t[campoDataRef]?t[campoDataRef].split('-').reverse().join('/'):(t.followUpFormatado||'-');
+    return '<tr><td>'+t.codEstab+'</td><td><strong>'+t.cliente+'</strong> <span style="color:#64748B;">('+(t.codCliente||'-')+')</span></td><td><strong>'+t.fatura+'</strong></td><td>'+(t.nf||'-')+'</td><td>'+t.agenteCobrador+'</td><td>'+dtRef+'</td><td>'+formatarBRL(t.valorTitulo)+'</td><td><strong>'+formatarBRL(valRef)+'</strong></td><td>'+t.status+'</td></tr>';
+  }).join('');
+  return '<div class="painel-drill"><div class="painel-drill-head"><span>'+tituloDrill+' — '+lista.length+' título(s) · '+contarClientesUnicos_(lista)+' cliente(s)</span><button type="button" class="mini-select" onclick="toggleDrillPainel(''+secao+'','')">Fechar ✕</button></div><div class="table-wrap"><table class="tabela-titulos"><thead><tr><th>Filial</th><th>Cliente</th><th>Fatura</th><th>NF-e</th><th>Agente Cobrador</th><th>Data Mov.</th><th>Valor Título</th><th>Valor Considerado</th><th>Status Atual</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+}
+function renderizarPainelGeral(){
+  var estabsSel=ESTADO.estabsSelecionados||[];
+  var cliSel=ESTADO.clientesSelecionados;
+  var busca=(document.getElementById('campoBusca').value||'').trim().toLowerCase();
+  var base=ESTADO.titulos.filter(function(t){
+    if(estabsSel.indexOf(String(t.codEstab))===-1)return false;
+    if(Array.isArray(cliSel)&&cliSel.indexOf(chaveFiltroCliente_(t))===-1)return false;
+    if(busca){var alvo=(t.cliente+' '+t.codCliente+' '+t.fatura+' '+t.nf+' '+t.agenteCobrador).toLowerCase();if(alvo.indexOf(busca)===-1)return false}
+    return true;
+  });
+
+  // Coletar anos disponíveis na base
+  var mapaAnos={};
+  base.forEach(function(t){
+    [t.followUpInclusaoBase,t.dataPagamento,t.dataTransferenciaExterna,t.dataDevolucaoAssessoria,t.vencimento].forEach(function(dt){
+      if(dt&&dt.length>=4)mapaAnos[dt.slice(0,4)]=true;
+    });
+  });
+  var anosOrdenados=Object.keys(mapaAnos).sort().reverse();
+  var mesesMap=mesesNomes_();
+  var mesesKeys=Object.keys(mesesMap).sort();
+
+  function montarSelectsPeriodo(secao,anoAtual,mesAtual){
+    var optsAno='<option value="TODOS"'+(anoAtual==='TODOS'?' selected':'')+'>Ano: Todos</option>'+anosOrdenados.map(function(a){return '<option value="'+a+'"'+(anoAtual===a?' selected':'')+'>'+a+'</option>'}).join('');
+    var optsMes='<option value="TODOS"'+(mesAtual==='TODOS'?' selected':'')+'>Mês: Todos</option>'+mesesKeys.map(function(m){return '<option value="'+m+'"'+(mesAtual===m?' selected':'')+'>'+mesesMap[m]+'</option>'}).join('');
+    return '<div style="display:flex;gap:8px;align-items:center;"><select class="mini-select" onchange="setFiltroPainel(''+secao+'','mes',this.value)">'+optsMes+'</select><select class="mini-select" onchange="setFiltroPainel(''+secao+'','ano',this.value)">'+optsAno+'</select></div>';
+  }
+
+  // ==================== 1. ASSUNTO: COBRANÇA INTERNA (BANCOS) ====================
+  var intEmAberto=base.filter(function(t){return t.tipoCobranca==='Cobrança Interna'&&t.status!=='Pagamento recebido'&&Number(t.saldoAReceber||0)>0});
+  var intEntraram=base.filter(function(t){
+    var pertenceInterna=(t.tipoCobranca==='Cobrança Interna'||Boolean(t.dataTransferenciaExterna));
+    return pertenceInterna&&matchPeriodo_(t.followUpInclusaoBase,ESTADO.painelAnoInterna,ESTADO.painelMesInterna);
+  });
+  var intPagos=base.filter(function(t){
+    return t.tipoCobranca==='Cobrança Interna'&&t.status==='Pagamento recebido'&&matchPeriodo_(t.dataPagamento,ESTADO.painelAnoInterna,ESTADO.painelMesInterna);
+  });
+  var intSaidosParaExterna=base.filter(function(t){
+    if(t.tipoCobranca!=='Cobrança Externa'&&t.tipoCobranca!=='Devolvidos Assessoria')return false;
+    var dtTransf=t.dataTransferenciaExterna||t.followUpInclusaoBase;
+    return matchPeriodo_(dtTransf,ESTADO.painelAnoInterna,ESTADO.painelMesInterna);
+  });
+
+  var drillIntHTML='';
+  if(ESTADO.painelDrillInterna==='abertos')drillIntHTML=renderizarTabelaDrill_('Cobrança Interna — Em Aberto (Falta Receber)',intEmAberto,'interna','vencimento');
+  else if(ESTADO.painelDrillInterna==='entraram')drillIntHTML=renderizarTabelaDrill_('Protestos que Entraram (Data Inclusão na Base)',intEntraram,'interna','followUpInclusaoBase');
+  else if(ESTADO.painelDrillInterna==='pagos')drillIntHTML=renderizarTabelaDrill_('Pagos na Cobrança Interna (Pagamento Recebido)',intPagos,'interna','dataPagamento');
+  else if(ESTADO.painelDrillInterna==='enviados')drillIntHTML=renderizarTabelaDrill_('Saíram da Interna → Enviados para Assessoria',intSaidosParaExterna,'interna','dataTransferenciaExterna');
+
+  var secaoInternaHTML='<div class="painel-section">'+
+    '<div class="painel-section-head">'+
+      '<div><div class="painel-section-title">1. Cobrança Interna (Bancos) — Entradas vs. Pagamentos</div><div class="painel-section-sub">Clique em qualquer cartão para abrir a relação detalhada de clientes e títulos</div></div>'+
+      montarSelectsPeriodo('interna',ESTADO.painelAnoInterna,ESTADO.painelMesInterna)+
+    '</div>'+
+    '<div class="painel-cards-grid">'+
+      '<div class="painel-card'+(ESTADO.painelDrillInterna==='abertos'?' ativo':'')+'" onclick="toggleDrillPainel('interna','abertos')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Em Cobrança Conosco (Falta)</span></div>'+
+        '<div class="painel-card-val">'+formatarBRL(somarCampo_(intEmAberto,'saldoAReceber'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+intEmAberto.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(intEmAberto)+'</strong> cliente(s)</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillInterna==='entraram'?' ativo':'')+'" onclick="toggleDrillPainel('interna','entraram')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Protestos que Entraram</span></div>'+
+        '<div class="painel-card-val">'+formatarBRL(somarCampo_(intEntraram,'valorTitulo'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+intEntraram.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(intEntraram)+'</strong> cliente(s) (pela inclusão)</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillInterna==='pagos'?' ativo':'')+'" onclick="toggleDrillPainel('interna','pagos')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Recebemos da Cobrança Interna</span></div>'+
+        '<div class="painel-card-val" style="color:#15803D;">'+formatarBRL(somarCampo_(intPagos,'valorTitulo'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+intPagos.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(intPagos)+'</strong> cliente(s) pagos</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillInterna==='enviados'?' ativo':'')+'" onclick="toggleDrillPainel('interna','enviados')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Saíram p/ Assessoria (Externa)</span></div>'+
+        '<div class="painel-card-val">'+formatarBRL(somarCampo_(intSaidosParaExterna,'valorTitulo'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+intSaidosParaExterna.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(intSaidosParaExterna)+'</strong> cliente(s)</div>'+
+      '</div>'+
+    '</div>'+
+    drillIntHTML+
+  '</div>';
+
+  // ==================== 2. ASSUNTO: ASSESSORIAS / COBRANÇA EXTERNA ====================
+  var extAtivos=base.filter(function(t){return t.tipoCobranca==='Cobrança Externa'&&t.status!=='Pagamento recebido'&&Number(t.saldoAReceber||0)>0});
+  var extEnviados=base.filter(function(t){
+    if(t.tipoCobranca!=='Cobrança Externa'&&t.tipoCobranca!=='Devolvidos Assessoria')return false;
+    var dtEnv=t.dataTransferenciaExterna||t.followUpInclusaoBase;
+    return matchPeriodo_(dtEnv,ESTADO.painelAnoExterna,ESTADO.painelMesExterna);
+  });
+  var extDevolvidos=base.filter(function(t){
+    if(t.tipoCobranca!=='Devolvidos Assessoria')return false;
+    var dtDev=t.dataDevolucaoAssessoria||t.followUpInclusaoBase;
+    return matchPeriodo_(dtDev,ESTADO.painelAnoExterna,ESTADO.painelMesExterna);
+  });
+  var extPagos=base.filter(function(t){
+    return (t.tipoCobranca==='Cobrança Externa'||t.tipoCobranca==='Devolvidos Assessoria')&&t.status==='Pagamento recebido'&&matchPeriodo_(t.dataPagamento,ESTADO.painelAnoExterna,ESTADO.painelMesExterna);
+  });
+
+  var drillExtHTML='';
+  if(ESTADO.painelDrillExterna==='ativos')drillExtHTML=renderizarTabelaDrill_('Ativos na Assessoria (Cobrança Externa em Aberto)',extAtivos,'externa','vencimento');
+  else if(ESTADO.painelDrillExterna==='enviados')drillExtHTML=renderizarTabelaDrill_('Enviados para Assessoria no Período',extEnviados,'externa','dataTransferenciaExterna');
+  else if(ESTADO.painelDrillExterna==='devolvidos')drillExtHTML=renderizarTabelaDrill_('Devolvidos pela Assessoria para Nós',extDevolvidos,'externa','dataDevolucaoAssessoria');
+  else if(ESTADO.painelDrillExterna==='pagos')drillExtHTML=renderizarTabelaDrill_('Recebemos das Assessorias (Pagamento Recebido)',extPagos,'externa','dataPagamento');
+
+  var secaoExternaHTML='<div class="painel-section">'+
+    '<div class="painel-section-head">'+
+      '<div><div class="painel-section-title">2. Assessorias e Cobrança Externa — Enviados, Devolvidos e Pagos</div><div class="painel-section-sub">Clique em qualquer cartão para abrir a relação detalhada de clientes e títulos</div></div>'+
+      montarSelectsPeriodo('externa',ESTADO.painelAnoExterna,ESTADO.painelMesExterna)+
+    '</div>'+
+    '<div class="painel-cards-grid">'+
+      '<div class="painel-card'+(ESTADO.painelDrillExterna==='ativos'?' ativo':'')+'" onclick="toggleDrillPainel('externa','ativos')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Estão na Assessoria (Atual)</span></div>'+
+        '<div class="painel-card-val">'+formatarBRL(somarCampo_(extAtivos,'saldoAReceber'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+extAtivos.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(extAtivos)+'</strong> cliente(s) em aberto</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillExterna==='enviados'?' ativo':'')+'" onclick="toggleDrillPainel('externa','enviados')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Foram Enviados p/ Assessoria</span></div>'+
+        '<div class="painel-card-val">'+formatarBRL(somarCampo_(extEnviados,'valorTitulo'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+extEnviados.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(extEnviados)+'</strong> cliente(s)</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillExterna==='devolvidos'?' ativo':'')+'" onclick="toggleDrillPainel('externa','devolvidos')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Devolvidos pela Assessoria</span></div>'+
+        '<div class="painel-card-val" style="color:#B91C1C;">'+formatarBRL(somarCampo_(extDevolvidos,'saldoAReceber'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+extDevolvidos.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(extDevolvidos)+'</strong> cliente(s)</div>'+
+      '</div>'+
+      '<div class="painel-card'+(ESTADO.painelDrillExterna==='pagos'?' ativo':'')+'" onclick="toggleDrillPainel('externa','pagos')">'+
+        '<div class="painel-card-top"><span class="painel-card-label">Recebemos das Assessorias</span></div>'+
+        '<div class="painel-card-val" style="color:#15803D;">'+formatarBRL(somarCampo_(extPagos,'valorTitulo'))+'</div>'+
+        '<div class="painel-card-meta"><strong>'+extPagos.length+'</strong> título(s) · <strong>'+contarClientesUnicos_(extPagos)+'</strong> cliente(s) pagos</div>'+
+      '</div>'+
+    '</div>'+
+    drillExtHTML+
+  '</div>';
+
+  // ==================== 3. AGING INTERNO & TOP 10 DEVEDORES INTERNO ====================
+  var faixasAging={};
+  var totalSaldoInt=0;
+  intEmAberto.forEach(function(t){
+    var ag=t.aging||'Sem vencimento';
+    var s=Number(t.saldoAReceber||0);
+    if(!faixasAging[ag])faixasAging[ag]={qtd:0,saldo:0};
+    faixasAging[ag].qtd++;
+    faixasAging[ag].saldo+=s;
+    totalSaldoInt+=s;
+  });
+  var agingsKeys=Object.keys(faixasAging).sort();
+  var linhasAging=agingsKeys.length?agingsKeys.map(function(k){
+    var pct=totalSaldoInt>0?((faixasAging[k].saldo/totalSaldoInt)*100).toFixed(1):'0.0';
+    return '<tr><td>'+k+'</td><td style="text-align:right;">'+faixasAging[k].qtd+'</td><td style="text-align:right;"><strong>'+formatarBRL(faixasAging[k].saldo)+'</strong></td><td style="text-align:right;">'+pct+'%</td></tr>';
+  }).join(''):'<tr><td colspan="4" style="color:#64748B;">Sem saldo interno em aberto.</td></tr>';
+
+  var devedoresMap={};
+  intEmAberto.forEach(function(t){
+    var ch=chaveFiltroCliente_(t);
+    if(!devedoresMap[ch])devedoresMap[ch]={cliente:t.cliente||'SEM CLIENTE',qtd:0,saldo:0};
+    devedoresMap[ch].qtd++;
+    devedoresMap[ch].saldo+=Number(t.saldoAReceber||0);
+  });
+  var top10=Object.keys(devedoresMap).map(function(k){return devedoresMap[k]}).sort(function(a,b){return b.saldo-a.saldo}).slice(0,10);
+  var linhasTop10=top10.length?top10.map(function(d){
+    var pct=totalSaldoInt>0?((d.saldo/totalSaldoInt)*100):0;
+    return '<tr><td><strong>'+d.cliente+'</strong><div class="bar-track"><div class="bar-fill" style="width:'+Math.min(100,pct).toFixed(1)+'%"></div></div></td><td style="text-align:right;">'+d.qtd+'</td><td style="text-align:right;"><strong>'+formatarBRL(d.saldo)+'</strong></td><td style="text-align:right;">'+pct.toFixed(1)+'%</td></tr>';
+  }).join(''):'<tr><td colspan="4" style="color:#64748B;">Sem devedores internos em aberto.</td></tr>';
+
+  // ==================== 4. QUEBRA POR ASSESSORIA & FILIAL ====================
+  var agentesExtMap={};
+  var totalSaldoExt=0;
+  extAtivos.concat(base.filter(function(t){return t.tipoCobranca==='Devolvidos Assessoria'&&t.status!=='Pagamento recebido'&&Number(t.saldoAReceber||0)>0})).forEach(function(t){
+    var ag=t.agenteCobrador||'SEM AGENTE';
+    var s=Number(t.saldoAReceber||0);
+    if(!agentesExtMap[ag])agentesExtMap[ag]={qtd:0,valorTitulo:0,saldo:0};
+    agentesExtMap[ag].qtd++;
+    agentesExtMap[ag].valorTitulo+=Number(t.valorTitulo||0);
+    agentesExtMap[ag].saldo+=s;
+    totalSaldoExt+=s;
+  });
+  var linhasAgentesExt=Object.keys(agentesExtMap).sort().map(function(ag){
+    return '<tr><td>'+ag+'</td><td style="text-align:right;">'+agentesExtMap[ag].qtd+'</td><td style="text-align:right;">'+formatarBRL(agentesExtMap[ag].valorTitulo)+'</td><td style="text-align:right;"><strong>'+formatarBRL(agentesExtMap[ag].saldo)+'</strong></td></tr>';
+  }).join('')||'<tr><td colspan="4" style="color:#64748B;">Sem títulos em assessoria/devolvidos.</td></tr>';
+
+  var filiaisMap={};
+  base.filter(function(t){return t.status!=='Pagamento recebido'&&Number(t.saldoAReceber||0)>0}).forEach(function(t){
+    var f=String(t.codEstab||'-');
+    if(!filiaisMap[f])filiaisMap[f]={interna:0,externa:0,devolvidos:0,total:0};
+    var s=Number(t.saldoAReceber||0);
+    if(t.tipoCobranca==='Cobrança Interna')filiaisMap[f].interna+=s;
+    else if(t.tipoCobranca==='Devolvidos Assessoria')filiaisMap[f].devolvidos+=s;
+    else filiaisMap[f].externa+=s;
+    filiaisMap[f].total+=s;
+  });
+  var linhasFiliais=Object.keys(filiaisMap).sort().map(function(f){
+    return '<tr><td><strong>Filial '+f+'</strong></td><td style="text-align:right;">'+formatarBRL(filiaisMap[f].interna)+'</td><td style="text-align:right;">'+formatarBRL(filiaisMap[f].externa)+'</td><td style="text-align:right;">'+formatarBRL(filiaisMap[f].devolvidos)+'</td><td style="text-align:right;"><strong>'+formatarBRL(filiaisMap[f].total)+'</strong></td></tr>';
+  }).join('')||'<tr><td colspan="5" style="color:#64748B;">Sem saldos em aberto.</td></tr>';
+
+  // ==================== 2B. COBRANÇA INTERNA — RECUPERAÇÃO POR SAFRA (ANO) ====================
+  // 2024 e 2025 fixos conforme histórico consolidado; 2026+ calculado dinamicamente pela base interna
+  var safrasFixas=[
+    {ano:'2024',valorTitulo:322877.09,valorRecebido:322877.09,saldoPendente:0},
+    {ano:'2025',valorTitulo:104568.24,valorRecebido:104568.24,saldoPendente:0}
+  ];
+  var safrasDinamicasMap={};
+  base.filter(function(t){
+    return t.tipoCobranca==='Cobrança Interna'||Boolean(t.dataTransferenciaExterna);
+  }).forEach(function(t){
+    var anoRef=(t.anoInclusao||(t.followUpInclusaoBase&&t.followUpInclusaoBase.slice(0,4))||(t.vencimento&&t.vencimento.slice(0,4))||'2026');
+    if(anoRef==='2024'||anoRef==='2025')return;
+    if(!safrasDinamicasMap[anoRef])safrasDinamicasMap[anoRef]={ano:anoRef,valorTitulo:0,valorRecebido:0,saldoPendente:0};
+    var vTit=Number(t.valorTitulo||0);
+    var isPago=(t.status==='Pagamento recebido');
+    var saldo=isPago?0:Number(t.saldoAReceber||0);
+    var vRec=isPago?vTit:Number(t.valorRecebido||0);
+    safrasDinamicasMap[anoRef].valorTitulo+=vTit;
+    safrasDinamicasMap[anoRef].valorRecebido+=vRec;
+    safrasDinamicasMap[anoRef].saldoPendente+=saldo;
+  });
+  if(!safrasDinamicasMap['2026']){
+    safrasDinamicasMap['2026']={ano:'2026',valorTitulo:0,valorRecebido:0,saldoPendente:0};
+  }
+  var anosDin=Object.keys(safrasDinamicasMap).sort();
+  var todasSafras=safrasFixas.concat(anosDin.map(function(a){return safrasDinamicasMap[a]}));
+  var totSafraTitulo=0,totSafraRecebido=0,totSafraPendente=0;
+  var linhasSafra=todasSafras.map(function(s){
+    totSafraTitulo+=s.valorTitulo;
+    totSafraRecebido+=s.valorRecebido;
+    totSafraPendente+=s.saldoPendente;
+    var pct=s.valorTitulo>0?((s.valorRecebido/s.valorTitulo)*100):0;
+    var pctTxt=(Math.abs(pct-100)<0.005)?'100%':pct.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+    var pendTxt=Math.abs(s.saldoPendente)<0.005?'-':formatarNumeroTabela(s.saldoPendente);
+    return '<tr><td><strong>'+s.ano+'</strong></td><td style="text-align:right;">'+formatarNumeroTabela(s.valorTitulo)+'</td><td style="text-align:right;">'+formatarNumeroTabela(s.valorRecebido)+'</td><td style="text-align:right;">'+pendTxt+'</td><td style="text-align:right;"><strong>'+pctTxt+'</strong></td></tr>';
+  }).join('');
+  var pctTotalSafra=totSafraTitulo>0?((totSafraRecebido/totSafraTitulo)*100):0;
+  var pctTotalSafraTxt=pctTotalSafra.toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0})+'%';
+  var secaoSafraHTML='<div class="painel-section">'+
+    '<div class="painel-section-head">'+
+      '<div><div class="painel-section-title">Cobrança Interna — % de Recuperação da Safra</div><div class="painel-section-sub">2024 e 2025 consolidados (100% recuperados) · 2026 atualizado automaticamente conforme a base</div></div>'+
+    '</div>'+
+    '<div class="table-wrap"><table><thead><tr><th>Ano</th><th style="text-align:right;">Valor do Título</th><th style="text-align:right;">Valor Recebido</th><th style="text-align:right;">Saldo Pendente</th><th style="text-align:right;">% de Recuperação da Safra</th></tr></thead><tbody>'+linhasSafra+'</tbody><tfoot><tr style="background:var(--bg-muted);font-weight:700;"><td>TOTAL GERAL</td><td style="text-align:right;">'+formatarNumeroTabela(totSafraTitulo)+'</td><td style="text-align:right;">'+formatarNumeroTabela(totSafraRecebido)+'</td><td style="text-align:right;">'+(Math.abs(totSafraPendente)<0.005?'-':formatarNumeroTabela(totSafraPendente))+'</td><td style="text-align:right;">'+pctTotalSafraTxt+'</td></tr></tfoot></table></div>'+
+  '</div>';
+
+  var gridsAnaliticos='<div class="painel-two-col">'+
+    '<div class="painel-section" style="margin-bottom:0;"><div class="painel-section-head"><div><div class="painel-section-title">Aging — Cobrança Interna em Aberto</div><div class="painel-section-sub">Distribuição do saldo interno por faixa de atraso</div></div></div><div class="table-wrap"><table><thead><tr><th>Faixa de Aging</th><th style="text-align:right;">Títulos</th><th style="text-align:right;">Saldo a Receber</th><th style="text-align:right;">%</th></tr></thead><tbody>'+linhasAging+'</tbody><tfoot><tr style="background:var(--bg-muted);font-weight:700;"><td>Total Interno</td><td style="text-align:right;">'+intEmAberto.length+'</td><td style="text-align:right;">'+formatarBRL(totalSaldoInt)+'</td><td style="text-align:right;">100%</td></tr></tfoot></table></div></div>'+
+    '<div class="painel-section" style="margin-bottom:0;"><div class="painel-section-head"><div><div class="painel-section-title">Top 10 Devedores — Cobrança Interna</div><div class="painel-section-sub">Maiores saldos internos pendentes</div></div></div><div class="table-wrap"><table><thead><tr><th>Cliente</th><th style="text-align:right;">Títulos</th><th style="text-align:right;">Saldo</th><th style="text-align:right;">%</th></tr></thead><tbody>'+linhasTop10+'</tbody></table></div></div>'+
+  '</div>'+
+  '<div class="painel-two-col">'+
+    '<div class="painel-section" style="margin-bottom:0;"><div class="painel-section-head"><div><div class="painel-section-title">Cobrança Externa & Devolvidos por Assessoria</div><div class="painel-section-sub">Saldo atual em aberto por agente cobrador</div></div></div><div class="table-wrap"><table><thead><tr><th>Assessoria / Agente</th><th style="text-align:right;">Títulos</th><th style="text-align:right;">Valor Título</th><th style="text-align:right;">Saldo a Receber</th></tr></thead><tbody>'+linhasAgentesExt+'</tbody><tfoot><tr style="background:var(--bg-muted);font-weight:700;"><td>Total Externa + Devolvidos</td><td style="text-align:right;">'+(extAtivos.length+base.filter(function(t){return t.tipoCobranca==='Devolvidos Assessoria'&&t.status!=='Pagamento recebido'&&Number(t.saldoAReceber||0)>0}).length)+'</td><td style="text-align:right;">—</td><td style="text-align:right;">'+formatarBRL(totalSaldoExt)+'</td></tr></tfoot></table></div></div>'+
+    '<div class="painel-section" style="margin-bottom:0;"><div class="painel-section-head"><div><div class="painel-section-title">Saldo em Aberto por Filial</div><div class="painel-section-sub">Comparativo Interna vs. Externa vs. Devolvidos</div></div></div><div class="table-wrap"><table><thead><tr><th>Filial</th><th style="text-align:right;">Interna</th><th style="text-align:right;">Externa</th><th style="text-align:right;">Devolvidos</th><th style="text-align:right;">Total</th></tr></thead><tbody>'+linhasFiliais+'</tbody></table></div></div>'+
+  '</div>';
+
+  return secaoInternaHTML+secaoExternaHTML+secaoSafraHTML+gridsAnaliticos;
+}
 function renderizar(){
-  atualizarContadoresHistStatus();renderizarKPIs();var area=document.getElementById('conteudoDinamico');var filtroStatusBox=document.getElementById('filtroStatusContainer');
-  if(filtroStatusBox)filtroStatusBox.style.display=(ESTADO.abaAtiva==='cobranca_hist')?'none':'inline-block';
+  atualizarContadoresHistStatus();
+  var kpisBox=document.getElementById('kpisArea');
+  var filtroStatusBox=document.getElementById('filtroStatusContainer');
+  var filtroHistBox=document.getElementById('filtroHistStatusContainer');
+  if(kpisBox)kpisBox.style.display=(ESTADO.abaAtiva==='painel')?'none':'grid';
+  if(filtroStatusBox)filtroStatusBox.style.display=(ESTADO.abaAtiva==='cobranca_hist'||ESTADO.abaAtiva==='painel')?'none':'inline-block';
+  if(filtroHistBox)filtroHistBox.style.display=(ESTADO.abaAtiva==='painel')?'none':'inline-block';
+  renderizarKPIs();
+  var area=document.getElementById('conteudoDinamico');
+  if(ESTADO.abaAtiva==='painel'){area.innerHTML=renderizarPainelGeral();return}
   if(ESTADO.abaAtiva==='cobranca_hist'){area.innerHTML=renderizarAcompanhamentoClientes();return}
   if(ESTADO.abaAtiva==='historico'){area.innerHTML=renderizarHistorico();return}
   area.innerHTML=renderizarAgrupadoPorCliente(getTitulosFiltrados());
@@ -1425,15 +1770,15 @@ function enviarLotesAntiga(matriz){
   proximo();
 }
 function enviarLotesERP(listaLimpa){
-  var tamanhoLote=250;var indice=0;var totalAdd=0;var totalExist=0;var totalTransf=0;var totalPagos=0;
+  var tamanhoLote=250;var indice=0;var totalAdd=0;var totalExist=0;var totalTransf=0;var totalDev=0;var totalPagos=0;
   var todasChaves=listaLimpa.map(function(item){return String(item.codEstab||'').trim().replace(/^0+/,'')+'|'+String(item.fatura||'').trim().toUpperCase()}).filter(function(k){return k.length>1});
   function proximo(){
     if(indice>=listaLimpa.length){
-      apiPost('registrarLogImportacao',{tipo:'Atualização da base',descricao:'Atualização em '+(ESTADO.hojeFormatado||'')+': '+totalAdd+' incluído(s), '+totalExist+' atualizado(s), '+totalTransf+' transferido(s) p/ externa e '+totalPagos+' marcado(s) como pago.'}).finally(function(){mostrarToast('Atualização concluída: '+totalTransf+' transferido(s), '+totalPagos+' marcado(s) como pago.');carregarBase()});
+      apiPost('registrarLogImportacao',{tipo:'Atualização da base',descricao:'Atualização em '+(ESTADO.hojeFormatado||'')+': '+totalAdd+' incluído(s), '+totalExist+' atualizado(s), '+totalTransf+' transferido(s) p/ externa e '+totalPagos+' marcado(s) como pago.'}).finally(function(){mostrarToast('Atualização concluída: '+totalTransf+' transferido(s), '+totalDev+' devolvido(s), '+totalPagos+' marcado(s) como pago.');carregarBase()});
       return;
     }
     var lote=listaLimpa.slice(indice,indice+tamanhoLote);var ehUltimo=(indice+tamanhoLote>=listaLimpa.length);var pct=Math.min(100,Math.round(((indice+lote.length)/listaLimpa.length)*100));mostrarToast('Atualizando base com relatório novo... '+pct+'%');
-    apiPost('importarTitulosERPLimpos',{listaTitulosLimpos:lote,registrarLogFinal:false,encerrarLote:ehUltimo,chavesCompletas:ehUltimo?todasChaves:[]}).then(function(res){totalAdd+=Number(res.adicionados||0);totalExist+=Number(res.jaExistentes||0);totalTransf+=Number(res.transferidos||0);totalPagos+=Number(res.baixadosPagos||0);indice+=tamanhoLote;proximo()}).catch(function(err){mostrarToast('Erro ao atualizar: '+err.message)});
+    apiPost('importarTitulosERPLimpos',{listaTitulosLimpos:lote,registrarLogFinal:false,encerrarLote:ehUltimo,chavesCompletas:ehUltimo?todasChaves:[]}).then(function(res){totalAdd+=Number(res.adicionados||0);totalExist+=Number(res.jaExistentes||0);totalTransf+=Number(res.transferidos||0);totalDev+=Number(res.devolvidos||0);totalPagos+=Number(res.baixadosPagos||0);indice+=tamanhoLote;proximo()}).catch(function(err){mostrarToast('Erro ao atualizar: '+err.message)});
   }
   proximo();
 }
